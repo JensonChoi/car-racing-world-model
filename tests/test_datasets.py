@@ -1,0 +1,65 @@
+from pathlib import Path
+
+import numpy as np
+
+from car_racing_world_model.datasets import (
+    Episode,
+    LatentEpisode,
+    LatentSequenceDataset,
+    load_frame_episode,
+    load_latent_episode,
+    save_frame_episode,
+    save_latent_episode,
+)
+
+
+def test_frame_episode_round_trip(tmp_path: Path) -> None:
+    episode = Episode(
+        frames=np.zeros((2, 3, 64, 64), dtype=np.float32),
+        actions=np.zeros((2, 3), dtype=np.float32),
+        rewards=np.asarray([1.0, 2.0], dtype=np.float32),
+        dones=np.asarray([False, True]),
+    )
+    path = tmp_path / "episode_00000.npz"
+
+    save_frame_episode(path, episode)
+    loaded = load_frame_episode(path)
+
+    assert loaded.frames.shape == (2, 3, 64, 64)
+    assert loaded.actions.shape == (2, 3)
+    assert loaded.dones.tolist() == [False, True]
+
+
+def test_latent_sequence_dataset_shapes(tmp_path: Path) -> None:
+    episode = LatentEpisode(
+        latents=np.zeros((5, 32), dtype=np.float32),
+        actions=np.zeros((5, 3), dtype=np.float32),
+        rewards=np.zeros(5, dtype=np.float32),
+        dones=np.zeros(5, dtype=bool),
+    )
+    save_latent_episode(tmp_path / "episode_00000.npz", episode)
+
+    dataset = LatentSequenceDataset(tmp_path, sequence_length=3)
+    latents, actions, targets, rewards = dataset[0]
+
+    assert len(dataset) == 2
+    assert tuple(latents.shape) == (3, 32)
+    assert tuple(actions.shape) == (3, 3)
+    assert tuple(targets.shape) == (3, 32)
+    assert tuple(rewards.shape) == (3,)
+
+
+def test_latent_episode_round_trip(tmp_path: Path) -> None:
+    episode = LatentEpisode(
+        latents=np.ones((2, 32), dtype=np.float32),
+        actions=np.zeros((2, 3), dtype=np.float32),
+        rewards=np.asarray([0.5, -0.5], dtype=np.float32),
+        dones=np.asarray([False, True]),
+    )
+    path = tmp_path / "episode_00000.npz"
+
+    save_latent_episode(path, episode)
+    loaded = load_latent_episode(path)
+
+    assert loaded.latents.shape == (2, 32)
+    assert loaded.rewards.tolist() == [0.5, -0.5]

@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+
+@dataclass(frozen=True)
+class Episode:
+    frames: np.ndarray
+    actions: np.ndarray
+    rewards: np.ndarray
+    dones: np.ndarray
+
+
+@dataclass(frozen=True)
+class LatentEpisode:
+    latents: np.ndarray
+    actions: np.ndarray
+    rewards: np.ndarray
+    dones: np.ndarray
+
+
+def save_frame_episode(path: Path, episode: Episode) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        path,
+        frames=episode.frames.astype(np.float32),
+        actions=episode.actions.astype(np.float32),
+        rewards=episode.rewards.astype(np.float32),
+        dones=episode.dones.astype(bool),
+    )
+
+
+def load_frame_episode(path: Path) -> Episode:
+    with np.load(path) as data:
+        return Episode(
+            frames=data["frames"].astype(np.float32),
+            actions=data["actions"].astype(np.float32),
+            rewards=data["rewards"].astype(np.float32),
+            dones=data["dones"].astype(bool),
+        )
+
+
+def save_latent_episode(path: Path, episode: LatentEpisode) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        path,
+        latents=episode.latents.astype(np.float32),
+        actions=episode.actions.astype(np.float32),
+        rewards=episode.rewards.astype(np.float32),
+        dones=episode.dones.astype(bool),
+    )
+
+
+def load_latent_episode(path: Path) -> LatentEpisode:
+    with np.load(path) as data:
+        return LatentEpisode(
+            latents=data["latents"].astype(np.float32),
+            actions=data["actions"].astype(np.float32),
+            rewards=data["rewards"].astype(np.float32),
+            dones=data["dones"].astype(bool),
+        )
+
+
+def frame_episode_paths(root: Path) -> list[Path]:
+    return sorted(root.glob("episode_*.npz"))
+
+
+class FrameDataset(Dataset[torch.Tensor]):
+    def __init__(self, root: Path, limit_frames: int | None = None) -> None:
+        paths = frame_episode_paths(root)
+        if not paths:
+            raise FileNotFoundError(f"no frame episodes found in {root}")
+        frames = [load_frame_episode(path).frames for path in paths]
+        array = np.concatenate(frames, axis=0)
+        if limit_frames is not None:
+            array = array[:limit_frames]
+        self.frames = torch.from_numpy(array.astype(np.float32))
+
+    def __len__(self) -> int:
+        return int(self.frames.shape[0])
+
+    def __getitem__(self, index: int) -> torch.Tensor:
+        return self.frames[index]
+
+
+class LatentSequenceDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]):
+    def __init__(self, root: Path, sequence_length: int = 8) -> None:
+        self.items: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+        paths = sorted(root.glob("episode_*.npz"))
+        if not paths:
+            raise FileNotFoundError(f"no latent episodes found in {root}")
+        for path in paths:
+            episode = load_latent_episode(path)
+            length = len(episode.latents)
+            for start in range(0, max(0, length - sequence_length)):
+                end = start + sequence_length
+                self.items.append(
+                    (
+                        episode.latents[start:end],
+                        episode.actions[start:end],
+                        episode.latents[start + 1 : end + 1],
+                        episode.rewards[start:end],
+                    )
+                )
+        if not self.items:
+            raise ValueError("latent episodes are too short for requested sequence length")
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        latents, actions, targets, rewards = self.items[index]
+        return (
+            torch.from_numpy(latents.astype(np.float32)),
+            torch.from_numpy(actions.astype(np.float32)),
+            torch.from_numpy(targets.astype(np.float32)),
+            torch.from_numpy(rewards.astype(np.float32)),
+        )

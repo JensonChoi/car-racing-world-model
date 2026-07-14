@@ -1,0 +1,35 @@
+[project]
+name = "car-racing-world-model"
+version = "0.1.0"
+description = "Pixel-to-control world model pipeline for Gymnasium CarRacing."
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "gymnasium[box2d]>=1.1.0",
+    "imageio>=2.36.0",
+    "numpy>=1.26,<2.0",
+    "pillow>=11.0.0",
+    "torch>=2.2,<2.3",
+    "tqdm>=4.67.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[project.scripts]
+collect-data = "car_racing_world_model.cli:collect_data_main"
+train-vae = "car_racing_world_model.cli:train_vae_main"
+encode-dataset = "car_racing_world_model.cli:encode_dataset_main"
+train-world-model = "car_racing_world_model.cli:train_world_model_main"
+train-controller = "car_racing_world_model.cli:train_controller_main"
+evaluate = "car_racing_world_model.cli:evaluate_main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

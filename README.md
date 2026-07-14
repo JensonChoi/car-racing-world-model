@@ -1,0 +1,54 @@
+# CarRacing World Model
+
+An educational pixel-to-control world-model project for Gymnasium CarRacing.
+The pipeline separates visual representation learning, temporal sequence
+modeling, and controller training:
+
+1. **VAE encoder** compresses `64x64x3` frames to 32-d latent vectors.
+2. **LSTM world model** predicts the next latent from latent/action history.
+3. **Controller** learns over latent states and can be evaluated in the real
+   CarRacing environment.
+
+The defaults are intentionally small so each stage can smoke-run locally. Larger
+runs need more collected episodes and longer training.
+
+## Setup
+
+```bash
+uv sync --extra dev
+```
+
+Gymnasium CarRacing uses Box2D. If Box2D fails to install on your platform,
+install the system build dependencies recommended by Gymnasium, then rerun
+`uv sync --extra dev`.
+
+## Pipeline
+
+```bash
+uv run collect-data --episodes 100 --max-steps 1000
+uv run train-vae --epochs 10
+uv run encode-dataset
+uv run train-world-model --epochs 10
+uv run train-controller --episodes 100
+uv run evaluate --episodes 5 --video
+```
+
+Fast smoke path:
+
+```bash
+uv run collect-data --episodes 1 --max-steps 50
+uv run train-vae --epochs 1 --limit-frames 128
+uv run encode-dataset
+uv run train-world-model --epochs 1
+uv run train-controller --episodes 1 --max-steps 20
+uv run evaluate --episodes 1 --max-steps 20
+```
+
+## Artifacts
+
+- Frame episodes: `data/frames/episode_*.npz`
+- Latent episodes: `data/latents/episode_*.npz`
+- Checkpoints: `checkpoints/`
+- Logs and videos: `runs/`
+
+These directories are ignored by git.
