@@ -52,3 +52,8 @@ uv run evaluate --episodes 1 --max-steps 20
 - Logs and videos: `runs/`
 
 These directories are ignored by git.
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for planned experiments, diagnostic tooling, and
+possible model improvements.
