@@ -36,6 +36,23 @@ uv run train-controller --episodes 100
 uv run evaluate --episodes 5 --video
 ```
 
+## Live Demo
+
+Run the trained controller in a local browser dashboard:
+
+```bash
+uv run demo
+```
+
+Open `http://127.0.0.1:8000` to view the live game, score, step, reward, and
+selected action. **Start** begins or resumes the current episode, **Stop**
+pauses it, and **New Episode** resets the environment with the next seed.
+Completed episodes remain paused until a new episode is requested.
+
+The demo reads `checkpoints/vae.pt` and `checkpoints/controller.pt` by default.
+Paths, seed, maximum steps, frame rate, host, and port can be changed with CLI
+options; run `uv run demo --help` for the complete list.
+
 Fast smoke path:
 
 ```bash

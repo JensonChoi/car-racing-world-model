@@ -12,6 +12,7 @@ from car_racing_world_model import cli
         cli.train_world_model_main,
         cli.train_controller_main,
         cli.evaluate_main,
+        cli.demo_main,
     ],
 )
 def test_cli_help_exits_cleanly(main, monkeypatch: pytest.MonkeyPatch) -> None:
