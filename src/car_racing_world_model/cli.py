@@ -95,3 +95,19 @@ def evaluate_main() -> None:
     parser.add_argument("--video", action="store_true")
     args = parser.parse_args()
     evaluate(EvaluateConfig(**vars(args)))
+
+
+def demo_main() -> None:
+    from car_racing_world_model.demo import DemoConfig, run_demo
+
+    parser = argparse.ArgumentParser(description="Run the live CarRacing controller dashboard.")
+    parser.add_argument("--vae-checkpoint", type=Path, default=Path("checkpoints/vae.pt"))
+    parser.add_argument("--controller-checkpoint", type=Path, default=Path("checkpoints/controller.pt"))
+    parser.add_argument("--latent-dim", type=int, default=32)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-steps", type=int, default=1000)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--fps", type=float, default=30.0)
+    args = parser.parse_args()
+    run_demo(DemoConfig(**vars(args)))

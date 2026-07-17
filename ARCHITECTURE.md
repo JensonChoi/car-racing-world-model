@@ -138,6 +138,29 @@ frame, the Q-network chooses the highest-valued discrete action, and the action
 is executed in `CarRacing-v3`. Episode returns are aggregated into a mean. With
 `--video`, rendered frames are written to `runs/eval/episode_*.mp4`.
 
+## Live Demo
+
+The local browser demo uses the same `PolicyInference` path as evaluation, so
+checkpoint loading, frame preprocessing, VAE encoding, and action selection are
+identical in both modes.
+
+```mermaid
+flowchart LR
+    UI[Browser dashboard] -->|start, stop, new episode| API[FastAPI controls]
+    API --> RUNNER[Background demo runner]
+    RUNNER --> ENV[CarRacing-v3]
+    ENV --> POLICY[VAE and Q-network inference]
+    POLICY --> RUNNER
+    RUNNER -->|JPEG frame and status snapshot| API
+    API --> UI
+```
+
+One background thread owns the environment and model inference. HTTP handlers
+only issue commands or read lock-protected snapshots, preventing concurrent
+access to Gymnasium and PyTorch state. The dashboard polls `/api/status` and
+loads a new JPEG from `/api/frame` when the frame version changes. The server
+closes the environment and joins the runner thread during shutdown.
+
 ## Module Responsibilities
 
 | Module | Responsibility |
@@ -149,6 +172,8 @@ is executed in `CarRacing-v3`. Episode returns are aggregated into a mean. With
 | `preprocess.py` | Converts environment observations to model-ready frames |
 | `actions.py` | Defines the seven-action controller vocabulary |
 | `device.py` | Selects CUDA, Apple MPS, or CPU at runtime |
+| `inference.py` | Loads policy checkpoints and selects actions from observations |
+| `demo.py` | Runs the live environment and serves the local browser dashboard |
 
 ## Artifact Dependencies
 
@@ -160,6 +185,7 @@ is executed in `CarRacing-v3`. Episode returns are aggregated into a mean. With
 | `train-world-model` | Latent episodes | `checkpoints/world_model.pt` |
 | `train-controller` | `world_model.pt` | `checkpoints/controller.pt` |
 | `evaluate` | `vae.pt`, `controller.pt`, CarRacing environment | Metrics and optional MP4 files |
+| `demo` | `vae.pt`, `controller.pt`, CarRacing environment | Live browser frames and telemetry |
 
 All generated data, checkpoints, and run outputs are excluded from Git.
 

@@ -24,8 +24,9 @@ from car_racing_world_model.datasets import (
     save_latent_episode,
 )
 from car_racing_world_model.device import default_device
+from car_racing_world_model.inference import PolicyInference
 from car_racing_world_model.models import ConvVAE, LatentDynamics, LatentQNetwork
-from car_racing_world_model.preprocess import preprocess_observation, to_uint8_hwc
+from car_racing_world_model.preprocess import preprocess_observation
 
 
 @dataclass(frozen=True)
@@ -299,13 +300,11 @@ def train_controller(config: ControllerTrainConfig) -> Path:
 
 
 def evaluate(config: EvaluateConfig) -> dict[str, float]:
-    device = default_device()
-    vae = ConvVAE(config.latent_dim).to(device)
-    vae.load_state_dict(torch.load(config.vae_checkpoint, map_location=device)["model"])
-    vae.eval()
-    controller = LatentQNetwork(config.latent_dim, len(DISCRETE_ACTIONS)).to(device)
-    controller.load_state_dict(torch.load(config.controller_checkpoint, map_location=device)["model"])
-    controller.eval()
+    policy = PolicyInference.load(
+        config.vae_checkpoint,
+        config.controller_checkpoint,
+        config.latent_dim,
+    )
     env = make_env(render_mode="rgb_array" if config.video else None)
     returns: list[float] = []
     config.output_dir.mkdir(parents=True, exist_ok=True)
@@ -315,16 +314,12 @@ def evaluate(config: EvaluateConfig) -> dict[str, float]:
             total = 0.0
             video_frames: list[np.ndarray] = []
             for _ in range(config.max_steps):
-                frame = preprocess_observation(obs)
-                tensor = torch.from_numpy(frame).unsqueeze(0).to(device)
-                with torch.no_grad():
-                    latent, _ = vae.encode(tensor)
-                    action_index = int(controller(latent).argmax(dim=-1).item())
+                action_index = policy.select_action(obs)
                 obs, reward, terminated, truncated, _ = env.step(action_from_index(action_index))
                 total += float(reward)
                 if config.video:
                     rendered = env.render()
-                    video_frames.append(rendered if rendered is not None else to_uint8_hwc(frame))
+                    video_frames.append(rendered if rendered is not None else obs)
                 if terminated or truncated:
                     break
             returns.append(total)
