@@ -12,6 +12,9 @@ modeling, and controller training:
 The defaults are intentionally small so each stage can smoke-run locally. Larger
 runs need more collected episodes and longer training.
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the component design, data flow,
+artifact dependencies, and current system constraints.
+
 ## Setup
 
 ```bash
