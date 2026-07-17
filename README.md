@@ -1,5 +1,7 @@
 # CarRacing World Model
 
+[![CI](https://github.com/JensonChoi/car-racing-world-model/actions/workflows/ci.yml/badge.svg)](https://github.com/JensonChoi/car-racing-world-model/actions/workflows/ci.yml)
+
 An educational pixel-to-control world-model project for Gymnasium CarRacing.
 The pipeline separates visual representation learning, temporal sequence
 modeling, and controller training:
@@ -14,6 +16,14 @@ runs need more collected episodes and longer training.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the component design, data flow,
 artifact dependencies, and current system constraints.
+
+## Continuous Integration
+
+GitHub Actions runs the test suite on Python 3.11 and 3.12 for pull requests to
+`main`, pushes to `main`, and manual workflow runs. Successful `main` pushes and
+manual runs also build a wheel and source archive. Download those packages from
+the run's **Artifacts** section as `python-package-<commit SHA>`; they are kept
+for 14 days.
 
 ## Setup
 
