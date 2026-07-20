@@ -117,12 +117,15 @@ Controller training occurs entirely in the learned world model:
 1. Sample an encoded observation from the latent episode dataset.
 2. Select an action using an epsilon-greedy policy.
 3. Ask `LatentDynamics` for the predicted next latent and reward.
-4. Mask the next-state bootstrap if termination is predicted.
-5. Update the Q-network with the resulting temporal-difference target.
-6. End a predicted terminal rollout or continue from the predicted latent.
+4. Store the transition in a bounded replay buffer.
+5. Sample replay batches after warmup and build terminal-masked Double DQN targets.
+6. Update the online network with Huber loss and clipped gradients.
+7. Periodically copy online parameters to a separate target network.
+8. End a predicted terminal rollout or continue from the predicted latent.
 
 This stage does not run the real CarRacing environment or load the VAE. Its
-output is `checkpoints/controller.pt`.
+output is `checkpoints/controller.pt`, including training diagnostics for the
+update count, replay size, mean loss, and mean absolute Q-value.
 
 ## Evaluation
 
@@ -199,12 +202,12 @@ All generated data, checkpoints, and run outputs are excluded from Git.
 ## Current Constraints
 
 - The action space is reduced from continuous control to seven fixed actions.
-- Controller imagination always starts from an all-zero latent rather than a
-  latent sampled from real episodes.
-- Although the dynamics model is trained on sequences, controller training
-  invokes it one step at a time without carrying LSTM hidden state forward.
-- The Q-network has no recurrence, replay buffer, target network, or explicit
-  terminal-state handling.
+- The Q-network selects actions from one latent frame and has no recurrence or
+  direct motion features.
+- Controller learning occurs entirely in predicted rollouts and remains bounded
+  by the accuracy of the learned dynamics, rewards, and terminal probabilities.
+- Random data collection provides limited examples of coherent driving and
+  recovery behavior.
 - Evaluation reports mean return but does not yet report variance, reconstruction
   quality, prediction drift, or held-out-track performance.
 

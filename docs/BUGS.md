@@ -45,6 +45,15 @@ windows. No episode can contribute windows to both partitions.
 - Location: `split_latent_episode_paths` and `LatentSequenceDataset` in
   `datasets.py`, and `train_world_model` in `train.py`.
 
+### Q-learning lacks standard stabilization mechanisms
+
+Controller training now samples transitions from bounded replay, evaluates
+Double DQN bootstrap targets with a periodically synchronized target network,
+uses Huber loss, and clips gradients. Controller checkpoints retain Q-value and
+loss diagnostics so divergence is visible after training.
+
+- Location: `ReplayBuffer` in `replay.py` and `train_controller` in `train.py`.
+
 ## Confirmed Bugs
 
 No confirmed implementation bugs are currently listed.
@@ -69,14 +78,6 @@ or away from the road.
 
 - Fix: use stacked frames, a recurrent controller, or explicit motion features.
 
-### Q-learning lacks standard stabilization mechanisms
-
-Controller training uses the same online Q-network for predictions and
-bootstrap targets, with no replay buffer or target network.
-
-- Fix: add replay and a periodically updated target network, or use a more
-  suitable controller optimization method.
-
 ### Action and reward representations are too coarse for recovery
 
 The controller chooses among seven fixed actions, and the unmodified
@@ -87,18 +88,16 @@ successful return to the track.
   signals for road contact, heading alignment, forward progress, and excessive
   time on grass.
 
-## Observed Checkpoint Behavior
+## Historical Checkpoint Behavior
 
-An inspection of the current checkpoints over 100,000 collected latent states
+A pre-stabilization checkpoint inspection over 100,000 collected latent states
 found that the controller selected plain acceleration for 70.8% of states and
-never selected right-and-accelerate. This is evidence of an asymmetric,
-collapsed policy rather than a learned recovery strategy. These numbers are
-diagnostic observations for the current generated checkpoints and may change
-after retraining.
+never selected right-and-accelerate. This was evidence of an asymmetric,
+collapsed policy under the former online bootstrap loop. New checkpoints must
+be retrained and evaluated after the replay and target-network changes.
 
 ## Recommended Remaining Fix Order
 
-1. Add stable controller learning with replay and a target network.
-2. Collect coherent recovery trajectories and add temporal policy context.
-3. Expand the action space and recovery-specific reward signals.
-4. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.
+1. Collect coherent recovery trajectories and add temporal policy context.
+2. Expand the action space and recovery-specific reward signals.
+3. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.

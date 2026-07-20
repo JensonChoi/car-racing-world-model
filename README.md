@@ -72,11 +72,13 @@ options; run `uv run demo --help` for the complete list.
 Fast smoke path:
 
 ```bash
-uv run collect-data --episodes 1 --max-steps 50
+uv run collect-data --episodes 2 --max-steps 50
 uv run train-vae --epochs 1 --limit-frames 128
 uv run encode-dataset
 uv run train-world-model --epochs 1
-uv run train-controller --episodes 1 --max-steps 20
+uv run train-controller --episodes 1 --max-steps 20 \
+  --replay-capacity 32 --replay-warmup 8 --batch-size 8 \
+  --target-update-interval 4
 uv run evaluate --episodes 1 --max-steps 20
 ```
 

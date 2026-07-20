@@ -57,7 +57,7 @@ def test_train_controller_uses_real_latents_and_carries_dynamics_state(
     monkeypatch.setattr(train_module, "default_device", lambda: torch.device("cpu"))
     save_test_latents(tmp_path / "latents")
 
-    train_module.train_controller(
+    checkpoint_path = train_module.train_controller(
         ControllerTrainConfig(
             dynamics_checkpoint=tmp_path / "unused.pt",
             data_dir=tmp_path / "latents",
@@ -65,6 +65,10 @@ def test_train_controller_uses_real_latents_and_carries_dynamics_state(
             episodes=2,
             max_steps=2,
             latent_dim=4,
+            replay_capacity=8,
+            replay_warmup=2,
+            batch_size=2,
+            target_update_interval=1,
         )
     )
 
@@ -78,16 +82,29 @@ def test_train_controller_uses_real_latents_and_carries_dynamics_state(
         initial_latent = dynamics.received_latents[episode_start]
         assert initial_latent.unique().item() in (1.0, 2.0)
         torch.testing.assert_close(dynamics.received_latents[episode_start + 1], initial_latent)
+    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    assert checkpoint["training"]["updates"] == 3
+    assert np.isfinite(checkpoint["training"]["mean_abs_q"])
 
 
-def test_controller_target_masks_terminal_bootstrap() -> None:
+def test_controller_target_uses_double_dqn_and_masks_terminal_bootstrap() -> None:
     rewards = torch.tensor([2.0, 2.0])
-    next_q_values = torch.tensor([[10.0, 4.0], [10.0, 4.0]])
+    online_next_q_values = torch.tensor([[4.0, 10.0], [4.0, 10.0]])
+    target_next_q_values = torch.tensor([[100.0, 6.0], [100.0, 6.0]])
     dones = torch.tensor([True, False])
 
-    target = train_module._controller_target(rewards, next_q_values, dones, gamma=0.5)
+    target = train_module._controller_target(
+        rewards, online_next_q_values, target_next_q_values, dones, gamma=0.5
+    )
 
-    torch.testing.assert_close(target, torch.tensor([2.0, 7.0]))
+    torch.testing.assert_close(target, torch.tensor([2.0, 5.0]))
+
+
+def test_controller_config_rejects_replay_warmup_smaller_than_batch() -> None:
+    config = ControllerTrainConfig(batch_size=64, replay_warmup=32)
+
+    with pytest.raises(ValueError, match="batch_size <= replay_warmup <= replay_capacity"):
+        train_module._validate_controller_config(config)
 
 
 def test_train_controller_stops_rollout_on_predicted_terminal(

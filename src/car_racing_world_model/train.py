@@ -29,6 +29,7 @@ from car_racing_world_model.device import default_device
 from car_racing_world_model.inference import PolicyInference
 from car_racing_world_model.models import ConvVAE, LatentDynamics, LatentQNetwork, LSTMState
 from car_racing_world_model.preprocess import preprocess_observation
+from car_racing_world_model.replay import ReplayBuffer
 
 
 @dataclass(frozen=True)
@@ -80,10 +81,15 @@ class ControllerTrainConfig:
     episodes: int = 100
     max_steps: int = 200
     latent_dim: int = 32
-    lr: float = 1e-3
+    lr: float = 1e-4
     gamma: float = 0.99
     epsilon_start: float = 1.0
     epsilon_end: float = 0.1
+    replay_capacity: int = 50_000
+    replay_warmup: int = 1_000
+    batch_size: int = 64
+    target_update_interval: int = 500
+    gradient_clip_norm: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -295,15 +301,31 @@ def _load_dynamics(path: Path, latent_dim: int) -> LatentDynamics:
 
 def _controller_target(
     reward: torch.Tensor,
-    next_q_values: torch.Tensor,
+    online_next_q_values: torch.Tensor,
+    target_next_q_values: torch.Tensor,
     done: torch.Tensor,
     gamma: float,
 ) -> torch.Tensor:
-    bootstrap = next_q_values.max(dim=-1).values
+    next_actions = online_next_q_values.argmax(dim=-1, keepdim=True)
+    bootstrap = target_next_q_values.gather(1, next_actions).squeeze(1)
     return reward + gamma * (~done).to(reward.dtype) * bootstrap
 
 
+def _validate_controller_config(config: ControllerTrainConfig) -> None:
+    if config.batch_size < 1:
+        raise ValueError("controller batch size must be positive")
+    if not config.batch_size <= config.replay_warmup <= config.replay_capacity:
+        raise ValueError(
+            "replay settings must satisfy batch_size <= replay_warmup <= replay_capacity"
+        )
+    if config.target_update_interval < 1:
+        raise ValueError("target_update_interval must be positive")
+    if config.gradient_clip_norm <= 0.0:
+        raise ValueError("gradient_clip_norm must be positive")
+
+
 def train_controller(config: ControllerTrainConfig) -> Path:
+    _validate_controller_config(config)
     device = default_device()
     initial_latents = LatentDataset(config.data_dir)
     dataset_latent_dim = initial_latents[0].numel()
@@ -314,8 +336,17 @@ def train_controller(config: ControllerTrainConfig) -> Path:
     dynamics = _load_dynamics(config.dynamics_checkpoint, config.latent_dim).to(device)
     dynamics.eval()
     q = LatentQNetwork(config.latent_dim, len(DISCRETE_ACTIONS)).to(device)
+    target_q = LatentQNetwork(config.latent_dim, len(DISCRETE_ACTIONS)).to(device)
+    target_q.load_state_dict(q.state_dict())
+    target_q.requires_grad_(False)
+    target_q.eval()
     optimizer = torch.optim.Adam(q.parameters(), lr=config.lr)
+    replay = ReplayBuffer(config.replay_capacity, config.latent_dim)
     rng = random.Random(0)
+    replay_rng = random.Random(1)
+    losses: list[float] = []
+    q_magnitudes: list[float] = []
+    update_count = 0
     for episode in tqdm(range(config.episodes), desc="controller"):
         latent = initial_latents[rng.randrange(len(initial_latents))].unsqueeze(0).to(device)
         dynamics_state: LSTMState | None = None
@@ -338,18 +369,54 @@ def train_controller(config: ControllerTrainConfig) -> Path:
                 next_latent = pred_latents[:, -1, :]
                 reward = pred_rewards[:, -1]
                 done = pred_done_logits[:, -1] >= 0.0
-                target = _controller_target(reward, q(next_latent), done, config.gamma)
-            pred = q(latent).gather(1, torch.tensor([[action_index]], device=device)).squeeze(1)
-            loss = nn.functional.mse_loss(pred, target)
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
+            replay.add(latent, action_index, reward, next_latent, done)
+            if len(replay) >= config.replay_warmup:
+                batch = replay.sample(config.batch_size, replay_rng, device)
+                predicted_q = q(batch.latents).gather(1, batch.actions.unsqueeze(1)).squeeze(1)
+                with torch.no_grad():
+                    target = _controller_target(
+                        batch.rewards,
+                        q(batch.next_latents),
+                        target_q(batch.next_latents),
+                        batch.dones,
+                        config.gamma,
+                    )
+                loss = nn.functional.smooth_l1_loss(predicted_q, target)
+                if not torch.isfinite(loss):
+                    raise RuntimeError("controller loss became non-finite")
+                optimizer.zero_grad()
+                loss.backward()
+                nn.utils.clip_grad_norm_(q.parameters(), config.gradient_clip_norm)
+                optimizer.step()
+                update_count += 1
+                if update_count % config.target_update_interval == 0:
+                    target_q.load_state_dict(q.state_dict())
+                losses.append(float(loss.detach().cpu()))
+                q_magnitudes.append(float(predicted_q.detach().abs().mean().cpu()))
             latent = next_latent.detach()
             if bool(done.item()):
                 break
     config.checkpoint_dir.mkdir(parents=True, exist_ok=True)
     path = config.checkpoint_dir / "controller.pt"
-    torch.save({"model": q.state_dict(), "latent_dim": config.latent_dim}, path)
+    mean_loss = float(np.mean(losses)) if losses else float("nan")
+    mean_abs_q = float(np.mean(q_magnitudes)) if q_magnitudes else float("nan")
+    print(
+        f"controller updates={update_count} replay={len(replay)} "
+        f"loss={mean_loss:.6f} mean_abs_q={mean_abs_q:.6f}"
+    )
+    torch.save(
+        {
+            "model": q.state_dict(),
+            "latent_dim": config.latent_dim,
+            "training": {
+                "updates": update_count,
+                "replay_size": len(replay),
+                "mean_loss": mean_loss,
+                "mean_abs_q": mean_abs_q,
+            },
+        },
+        path,
+    )
     return path
 
 
