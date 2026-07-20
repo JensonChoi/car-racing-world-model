@@ -11,6 +11,7 @@ from car_racing_world_model.datasets import (
     load_latent_episode,
     save_frame_episode,
     save_latent_episode,
+    split_latent_episode_paths,
 )
 
 
@@ -85,3 +86,41 @@ def test_latent_dataset_contains_frames_from_all_episodes(tmp_path: Path) -> Non
     assert len(dataset) == 4
     assert dataset[0].tolist() == [1.0] * 4
     assert dataset[-1].tolist() == [2.0] * 4
+
+
+def test_split_latent_episode_paths_is_deterministic_and_disjoint(tmp_path: Path) -> None:
+    for index in range(10):
+        save_latent_episode(
+            tmp_path / f"episode_{index:05d}.npz",
+            LatentEpisode(
+                latents=np.full((2, 4), float(index), dtype=np.float32),
+                actions=np.zeros((2, 3), dtype=np.float32),
+                rewards=np.zeros(2, dtype=np.float32),
+                dones=np.zeros(2, dtype=bool),
+            ),
+        )
+
+    train_paths, val_paths = split_latent_episode_paths(tmp_path)
+    repeated_train_paths, repeated_val_paths = split_latent_episode_paths(tmp_path)
+
+    assert train_paths == repeated_train_paths
+    assert val_paths == repeated_val_paths
+    assert len(train_paths) == 9
+    assert len(val_paths) == 1
+    assert set(train_paths).isdisjoint(val_paths)
+    assert set(train_paths + val_paths) == set(tmp_path.glob("episode_*.npz"))
+
+
+def test_split_latent_episode_paths_requires_two_episodes(tmp_path: Path) -> None:
+    save_latent_episode(
+        tmp_path / "episode_00000.npz",
+        LatentEpisode(
+            latents=np.zeros((2, 4), dtype=np.float32),
+            actions=np.zeros((2, 3), dtype=np.float32),
+            rewards=np.zeros(2, dtype=np.float32),
+            dones=np.zeros(2, dtype=bool),
+        ),
+    )
+
+    with np.testing.assert_raises_regex(ValueError, "requires at least two latent episodes"):
+        split_latent_episode_paths(tmp_path)

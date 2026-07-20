@@ -99,8 +99,10 @@ by default. Targets are the same latent sequence shifted forward by one frame.
 Terminal-ending windows include the recorded done flag and mask the final
 next-latent target because collection does not store a frame after termination.
 The training objective combines masked latent mean squared error, reward mean
-squared error, and class-balanced terminal binary cross-entropy. Ten percent of
-the sequences are held out for validation, using a deterministic split.
+squared error, and class-balanced terminal binary cross-entropy. Episode files
+are deterministically split before sequence construction, with ten percent of
+complete episodes held out for validation. At least two latent episodes are
+required so both partitions contain an independent episode.
 
 The trained dynamics model is stored in `checkpoints/world_model.pt`. Dynamics
 checkpoints created before terminal prediction was added must be retrained.

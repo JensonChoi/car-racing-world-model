@@ -139,15 +139,16 @@ def test_train_world_model_saves_terminal_predictor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(train_module, "default_device", lambda: torch.device("cpu"))
-    save_latent_episode(
-        tmp_path / "latents" / "episode_00000.npz",
-        LatentEpisode(
-            latents=np.zeros((5, 4), dtype=np.float32),
-            actions=np.zeros((5, 3), dtype=np.float32),
-            rewards=np.zeros(5, dtype=np.float32),
-            dones=np.asarray([False, False, False, False, True]),
-        ),
-    )
+    for episode_index in range(2):
+        save_latent_episode(
+            tmp_path / "latents" / f"episode_{episode_index:05d}.npz",
+            LatentEpisode(
+                latents=np.zeros((5, 4), dtype=np.float32),
+                actions=np.zeros((5, 3), dtype=np.float32),
+                rewards=np.zeros(5, dtype=np.float32),
+                dones=np.asarray([False, False, False, False, True]),
+            ),
+        )
 
     checkpoint_path = train_module.train_world_model(
         DynamicsTrainConfig(

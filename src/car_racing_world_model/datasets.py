@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,6 +75,22 @@ def latent_episode_paths(root: Path) -> list[Path]:
     return sorted(root.glob("episode_*.npz"))
 
 
+def split_latent_episode_paths(
+    root: Path, validation_fraction: float = 0.1, seed: int = 0
+) -> tuple[list[Path], list[Path]]:
+    if not 0.0 < validation_fraction < 1.0:
+        raise ValueError("validation_fraction must be between 0 and 1")
+    paths = latent_episode_paths(root)
+    if not paths:
+        raise FileNotFoundError(f"no latent episodes found in {root}")
+    if len(paths) == 1:
+        raise ValueError("world-model training requires at least two latent episodes")
+    rng = np.random.default_rng(seed)
+    shuffled = [paths[index] for index in rng.permutation(len(paths))]
+    validation_size = min(len(paths) - 1, max(1, int(validation_fraction * len(paths))))
+    return sorted(shuffled[validation_size:]), sorted(shuffled[:validation_size])
+
+
 class FrameDataset(Dataset[torch.Tensor]):
     def __init__(self, root: Path, limit_frames: int | None = None) -> None:
         paths = frame_episode_paths(root)
@@ -119,15 +136,15 @@ class LatentSequenceDataset(
         ]
     ]
 ):
-    def __init__(self, root: Path, sequence_length: int = 8) -> None:
+    def __init__(self, source: Path | Sequence[Path], sequence_length: int = 8) -> None:
         self.items: list[
             tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
         ] = []
         self.done_count = 0
         self.transition_count = 0
-        paths = latent_episode_paths(root)
+        paths = latent_episode_paths(source) if isinstance(source, Path) else sorted(source)
         if not paths:
-            raise FileNotFoundError(f"no latent episodes found in {root}")
+            raise FileNotFoundError(f"no latent episodes found in {source}")
         for path in paths:
             episode = load_latent_episode(path)
             length = min(
