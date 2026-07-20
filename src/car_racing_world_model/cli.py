@@ -71,6 +71,7 @@ def train_world_model_main() -> None:
 def train_controller_main() -> None:
     parser = argparse.ArgumentParser(description="Train a latent-space Q controller.")
     parser.add_argument("--dynamics-checkpoint", type=Path, default=Path("checkpoints/world_model.pt"))
+    parser.add_argument("--data-dir", type=Path, default=Path("data/latents"))
     parser.add_argument("--checkpoint-dir", type=Path, default=Path("checkpoints"))
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--max-steps", type=int, default=200)

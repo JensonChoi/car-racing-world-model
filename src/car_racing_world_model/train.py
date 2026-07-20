@@ -16,6 +16,7 @@ from car_racing_world_model.actions import DISCRETE_ACTIONS, action_from_index, 
 from car_racing_world_model.datasets import (
     Episode,
     FrameDataset,
+    LatentDataset,
     LatentEpisode,
     LatentSequenceDataset,
     frame_episode_paths,
@@ -73,6 +74,7 @@ class DynamicsTrainConfig:
 @dataclass(frozen=True)
 class ControllerTrainConfig:
     dynamics_checkpoint: Path = Path("checkpoints/world_model.pt")
+    data_dir: Path = Path("data/latents")
     checkpoint_dir: Path = Path("checkpoints")
     episodes: int = 100
     max_steps: int = 200
@@ -263,13 +265,19 @@ def _load_dynamics(path: Path, latent_dim: int) -> LatentDynamics:
 
 def train_controller(config: ControllerTrainConfig) -> Path:
     device = default_device()
+    initial_latents = LatentDataset(config.data_dir)
+    dataset_latent_dim = initial_latents[0].numel()
+    if dataset_latent_dim != config.latent_dim:
+        raise ValueError(
+            f"latent dataset has dimension {dataset_latent_dim}, expected {config.latent_dim}"
+        )
     dynamics = _load_dynamics(config.dynamics_checkpoint, config.latent_dim).to(device)
     dynamics.eval()
     q = LatentQNetwork(config.latent_dim, len(DISCRETE_ACTIONS)).to(device)
     optimizer = torch.optim.Adam(q.parameters(), lr=config.lr)
     rng = random.Random(0)
     for episode in tqdm(range(config.episodes), desc="controller"):
-        latent = torch.zeros(1, config.latent_dim, device=device)
+        latent = initial_latents[rng.randrange(len(initial_latents))].unsqueeze(0).to(device)
         dynamics_state: LSTMState | None = None
         epsilon = max(
             config.epsilon_end,

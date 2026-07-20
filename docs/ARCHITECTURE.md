@@ -108,7 +108,7 @@ seven Q-values, one for each action in `DISCRETE_ACTIONS`.
 
 Controller training occurs entirely in the learned world model:
 
-1. Begin from an all-zero latent state.
+1. Sample an encoded observation from the latent episode dataset.
 2. Select an action using an epsilon-greedy policy.
 3. Ask `LatentDynamics` for the predicted next latent and reward.
 4. Update the Q-network with a one-step temporal-difference target.
@@ -183,7 +183,7 @@ closes the environment and joins the runner thread during shutdown.
 | `train-vae` | Frame episodes | `checkpoints/vae.pt` |
 | `encode-dataset` | Frame episodes, `vae.pt` | `data/latents/episode_*.npz` |
 | `train-world-model` | Latent episodes | `checkpoints/world_model.pt` |
-| `train-controller` | `world_model.pt` | `checkpoints/controller.pt` |
+| `train-controller` | Latent episodes, `world_model.pt` | `checkpoints/controller.pt` |
 | `evaluate` | `vae.pt`, `controller.pt`, CarRacing environment | Metrics and optional MP4 files |
 | `demo` | `vae.pt`, `controller.pt`, CarRacing environment | Live browser frames and telemetry |
 
