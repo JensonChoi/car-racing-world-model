@@ -36,18 +36,22 @@ def test_latent_sequence_dataset_shapes(tmp_path: Path) -> None:
         latents=np.zeros((5, 32), dtype=np.float32),
         actions=np.zeros((5, 3), dtype=np.float32),
         rewards=np.zeros(5, dtype=np.float32),
-        dones=np.zeros(5, dtype=bool),
+        dones=np.asarray([False, False, False, False, True]),
     )
     save_latent_episode(tmp_path / "episode_00000.npz", episode)
 
     dataset = LatentSequenceDataset(tmp_path, sequence_length=3)
-    latents, actions, targets, rewards = dataset[0]
+    latents, actions, targets, rewards, dones, target_mask = dataset[-1]
 
-    assert len(dataset) == 2
+    assert len(dataset) == 3
     assert tuple(latents.shape) == (3, 32)
     assert tuple(actions.shape) == (3, 3)
     assert tuple(targets.shape) == (3, 32)
     assert tuple(rewards.shape) == (3,)
+    assert dones.tolist() == [0.0, 0.0, 1.0]
+    assert target_mask.tolist() == [True, True, False]
+    assert dataset.done_count == 1
+    assert dataset.transition_count == 9
 
 
 def test_latent_episode_round_trip(tmp_path: Path) -> None:

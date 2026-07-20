@@ -66,16 +66,22 @@ class LatentDynamics(nn.Module):
         self.lstm = nn.LSTM(latent_dim + action_dim, hidden_dim, num_layers, batch_first=True)
         self.latent_head = nn.Linear(hidden_dim, latent_dim)
         self.reward_head = nn.Linear(hidden_dim, 1)
+        self.done_head = nn.Linear(hidden_dim, 1)
 
     def forward(
         self,
         latents: torch.Tensor,
         actions: torch.Tensor,
         state: LSTMState | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, LSTMState]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, LSTMState]:
         inputs = torch.cat([latents, actions], dim=-1)
         outputs, next_state = self.lstm(inputs, state)
-        return self.latent_head(outputs), self.reward_head(outputs).squeeze(-1), next_state
+        return (
+            self.latent_head(outputs),
+            self.reward_head(outputs).squeeze(-1),
+            self.done_head(outputs).squeeze(-1),
+            next_state,
+        )
 
 
 class LatentQNetwork(nn.Module):

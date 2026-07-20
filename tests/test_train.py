@@ -7,13 +7,14 @@ from torch import nn
 
 import car_racing_world_model.train as train_module
 from car_racing_world_model.datasets import LatentEpisode, save_latent_episode
-from car_racing_world_model.models import LSTMState
-from car_racing_world_model.train import ControllerTrainConfig
+from car_racing_world_model.models import LSTMState, LatentDynamics
+from car_racing_world_model.train import ControllerTrainConfig, DynamicsTrainConfig
 
 
 class RecordingDynamics(nn.Module):
-    def __init__(self) -> None:
+    def __init__(self, predict_done: bool = False) -> None:
         super().__init__()
+        self.predict_done = predict_done
         self.received_states: list[LSTMState | None] = []
         self.received_latents: list[torch.Tensor] = []
 
@@ -22,7 +23,7 @@ class RecordingDynamics(nn.Module):
         latents: torch.Tensor,
         actions: torch.Tensor,
         state: LSTMState | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, LSTMState]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, LSTMState]:
         self.received_states.append(state)
         self.received_latents.append(latents.detach().clone())
         marker = float(len(self.received_states))
@@ -31,7 +32,21 @@ class RecordingDynamics(nn.Module):
             torch.full((1, latents.shape[0], 1), marker, device=latents.device),
         )
         rewards = torch.zeros(latents.shape[:2], device=latents.device)
-        return latents, rewards, next_state
+        done_logit = 10.0 if self.predict_done else -10.0
+        dones = torch.full(latents.shape[:2], done_logit, device=latents.device)
+        return latents, rewards, dones, next_state
+
+
+def save_test_latents(root: Path) -> None:
+    save_latent_episode(
+        root / "episode_00000.npz",
+        LatentEpisode(
+            latents=np.asarray([[1.0] * 4, [2.0] * 4], dtype=np.float32),
+            actions=np.zeros((2, 3), dtype=np.float32),
+            rewards=np.zeros(2, dtype=np.float32),
+            dones=np.asarray([False, True]),
+        ),
+    )
 
 
 def test_train_controller_uses_real_latents_and_carries_dynamics_state(
@@ -40,15 +55,7 @@ def test_train_controller_uses_real_latents_and_carries_dynamics_state(
     dynamics = RecordingDynamics()
     monkeypatch.setattr(train_module, "_load_dynamics", lambda *_: dynamics)
     monkeypatch.setattr(train_module, "default_device", lambda: torch.device("cpu"))
-    save_latent_episode(
-        tmp_path / "latents" / "episode_00000.npz",
-        LatentEpisode(
-            latents=np.asarray([[1.0] * 4, [2.0] * 4], dtype=np.float32),
-            actions=np.zeros((2, 3), dtype=np.float32),
-            rewards=np.zeros(2, dtype=np.float32),
-            dones=np.asarray([False, True]),
-        ),
-    )
+    save_test_latents(tmp_path / "latents")
 
     train_module.train_controller(
         ControllerTrainConfig(
@@ -73,6 +80,38 @@ def test_train_controller_uses_real_latents_and_carries_dynamics_state(
         torch.testing.assert_close(dynamics.received_latents[episode_start + 1], initial_latent)
 
 
+def test_controller_target_masks_terminal_bootstrap() -> None:
+    rewards = torch.tensor([2.0, 2.0])
+    next_q_values = torch.tensor([[10.0, 4.0], [10.0, 4.0]])
+    dones = torch.tensor([True, False])
+
+    target = train_module._controller_target(rewards, next_q_values, dones, gamma=0.5)
+
+    torch.testing.assert_close(target, torch.tensor([2.0, 7.0]))
+
+
+def test_train_controller_stops_rollout_on_predicted_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dynamics = RecordingDynamics(predict_done=True)
+    monkeypatch.setattr(train_module, "_load_dynamics", lambda *_: dynamics)
+    monkeypatch.setattr(train_module, "default_device", lambda: torch.device("cpu"))
+    save_test_latents(tmp_path / "latents")
+
+    train_module.train_controller(
+        ControllerTrainConfig(
+            dynamics_checkpoint=tmp_path / "unused.pt",
+            data_dir=tmp_path / "latents",
+            checkpoint_dir=tmp_path,
+            episodes=2,
+            max_steps=5,
+            latent_dim=4,
+        )
+    )
+
+    assert len(dynamics.received_states) == 2
+
+
 def test_train_controller_rejects_wrong_latent_dimension(tmp_path: Path) -> None:
     save_latent_episode(
         tmp_path / "latents" / "episode_00000.npz",
@@ -94,3 +133,49 @@ def test_train_controller_rejects_wrong_latent_dimension(tmp_path: Path) -> None
                 latent_dim=4,
             )
         )
+
+
+def test_train_world_model_saves_terminal_predictor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(train_module, "default_device", lambda: torch.device("cpu"))
+    save_latent_episode(
+        tmp_path / "latents" / "episode_00000.npz",
+        LatentEpisode(
+            latents=np.zeros((5, 4), dtype=np.float32),
+            actions=np.zeros((5, 3), dtype=np.float32),
+            rewards=np.zeros(5, dtype=np.float32),
+            dones=np.asarray([False, False, False, False, True]),
+        ),
+    )
+
+    checkpoint_path = train_module.train_world_model(
+        DynamicsTrainConfig(
+            data_dir=tmp_path / "latents",
+            checkpoint_dir=tmp_path,
+            epochs=1,
+            batch_size=2,
+            sequence_length=2,
+            latent_dim=4,
+            hidden_dim=8,
+        )
+    )
+    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+
+    assert "done_head.weight" in checkpoint["model"]
+    loaded = train_module._load_dynamics(checkpoint_path, latent_dim=4)
+    assert isinstance(loaded, LatentDynamics)
+
+
+def test_load_dynamics_rejects_checkpoint_without_terminal_predictor(tmp_path: Path) -> None:
+    model = LatentDynamics(latent_dim=4, hidden_dim=8)
+    state = {
+        name: value
+        for name, value in model.state_dict().items()
+        if not name.startswith("done_head.")
+    }
+    checkpoint_path = tmp_path / "legacy.pt"
+    torch.save({"model": state, "hidden_dim": 8}, checkpoint_path)
+
+    with pytest.raises(ValueError, match="does not include terminal prediction"):
+        train_module._load_dynamics(checkpoint_path, latent_dim=4)
