@@ -14,8 +14,14 @@ modeling, and controller training:
 The defaults are intentionally small so each stage can smoke-run locally. Larger
 runs need more collected episodes and longer training.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the component design, data flow,
-artifact dependencies, and current system constraints.
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): component design, data flow, artifact
+  dependencies, and current system constraints.
+- [Known bugs](docs/BUGS.md): confirmed defects, modeling limitations, and the
+  recommended fix order.
+- [Roadmap](docs/ROADMAP.md): planned experiments, diagnostics, and possible
+  model improvements.
 
 ## Continuous Integration
 
@@ -82,8 +88,3 @@ uv run evaluate --episodes 1 --max-steps 20
 - Logs and videos: `runs/`
 
 These directories are ignored by git.
-
-## Roadmap
-
-See [ROADMAP.md](ROADMAP.md) for planned experiments, diagnostic tooling, and
-possible model improvements.
