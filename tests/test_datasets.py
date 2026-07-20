@@ -4,6 +4,7 @@ import numpy as np
 
 from car_racing_world_model.datasets import (
     Episode,
+    LatentDataset,
     LatentEpisode,
     LatentSequenceDataset,
     load_frame_episode,
@@ -63,3 +64,20 @@ def test_latent_episode_round_trip(tmp_path: Path) -> None:
 
     assert loaded.latents.shape == (2, 32)
     assert loaded.rewards.tolist() == [0.5, -0.5]
+
+
+def test_latent_dataset_contains_frames_from_all_episodes(tmp_path: Path) -> None:
+    for index, value in enumerate((1.0, 2.0)):
+        episode = LatentEpisode(
+            latents=np.full((2, 4), value, dtype=np.float32),
+            actions=np.zeros((2, 3), dtype=np.float32),
+            rewards=np.zeros(2, dtype=np.float32),
+            dones=np.zeros(2, dtype=bool),
+        )
+        save_latent_episode(tmp_path / f"episode_{index:05d}.npz", episode)
+
+    dataset = LatentDataset(tmp_path)
+
+    assert len(dataset) == 4
+    assert dataset[0].tolist() == [1.0] * 4
+    assert dataset[-1].tolist() == [2.0] * 4

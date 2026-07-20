@@ -17,21 +17,16 @@ with the multi-step sequences used during world-model training.
 - Location: `LatentDynamics.forward` in `models.py` and `train_controller` in
   `train.py`.
 
-## Confirmed Bugs
-
 ### Controller rollouts start from an invalid latent state
 
-Every imagined controller episode starts from an all-zero latent vector rather
-than a latent encoded from a real observation or sampled from the latent
-dataset.
+Controller training now samples the initial state of every imagined episode
+from the encoded latent dataset. Rollouts therefore begin from real observed
+states instead of an all-zero, out-of-distribution vector.
 
-- Impact: the controller primarily learns from recursively predicted,
-  out-of-distribution states. Model error compounds as each prediction becomes
-  the next input.
-- Location: `train_controller` in `train.py`.
-- Fix: seed rollouts from real episode latents, including on-track, off-track,
-  and recovery states, and limit rollout length according to measured model
-  accuracy.
+- Location: `LatentDataset` in `datasets.py` and `train_controller` in
+  `train.py`.
+
+## Confirmed Bugs
 
 ### Terminal states are ignored during learning
 
@@ -107,7 +102,7 @@ after retraining.
 
 ## Recommended Remaining Fix Order
 
-1. Start rollouts from real latent states and handle terminal states correctly.
+1. Handle terminal states correctly.
 2. Split world-model training and validation data by episode.
 3. Add stable controller learning with replay and a target network.
 4. Collect coherent recovery trajectories and add temporal policy context.

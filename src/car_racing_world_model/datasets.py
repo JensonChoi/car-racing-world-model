@@ -70,6 +70,10 @@ def frame_episode_paths(root: Path) -> list[Path]:
     return sorted(root.glob("episode_*.npz"))
 
 
+def latent_episode_paths(root: Path) -> list[Path]:
+    return sorted(root.glob("episode_*.npz"))
+
+
 class FrameDataset(Dataset[torch.Tensor]):
     def __init__(self, root: Path, limit_frames: int | None = None) -> None:
         paths = frame_episode_paths(root)
@@ -88,10 +92,25 @@ class FrameDataset(Dataset[torch.Tensor]):
         return self.frames[index]
 
 
+class LatentDataset(Dataset[torch.Tensor]):
+    def __init__(self, root: Path) -> None:
+        paths = latent_episode_paths(root)
+        if not paths:
+            raise FileNotFoundError(f"no latent episodes found in {root}")
+        latents = [load_latent_episode(path).latents for path in paths]
+        self.latents = torch.from_numpy(np.concatenate(latents, axis=0).astype(np.float32))
+
+    def __len__(self) -> int:
+        return int(self.latents.shape[0])
+
+    def __getitem__(self, index: int) -> torch.Tensor:
+        return self.latents[index]
+
+
 class LatentSequenceDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]):
     def __init__(self, root: Path, sequence_length: int = 8) -> None:
         self.items: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
-        paths = sorted(root.glob("episode_*.npz"))
+        paths = latent_episode_paths(root)
         if not paths:
             raise FileNotFoundError(f"no latent episodes found in {root}")
         for path in paths:
