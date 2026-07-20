@@ -20,10 +20,28 @@ def test_latent_dynamics_forward_shape() -> None:
     latents = torch.zeros(4, 5, 32)
     actions = torch.zeros(4, 5, 3)
 
-    preds, rewards = model(latents, actions)
+    preds, rewards, (hidden, cell) = model(latents, actions)
 
     assert tuple(preds.shape) == (4, 5, 32)
     assert tuple(rewards.shape) == (4, 5)
+    assert tuple(hidden.shape) == (1, 4, 16)
+    assert tuple(cell.shape) == (1, 4, 16)
+
+
+def test_latent_dynamics_carried_state_matches_full_sequence() -> None:
+    model = LatentDynamics(latent_dim=4, action_dim=3, hidden_dim=8)
+    latents = torch.randn(2, 3, 4)
+    actions = torch.randn(2, 3, 3)
+
+    full_preds, full_rewards, _ = model(latents, actions)
+    first_preds, first_rewards, state = model(latents[:, :1], actions[:, :1])
+    second_preds, second_rewards, state = model(latents[:, 1:2], actions[:, 1:2], state)
+    third_preds, third_rewards, _ = model(latents[:, 2:], actions[:, 2:], state)
+
+    step_preds = torch.cat([first_preds, second_preds, third_preds], dim=1)
+    step_rewards = torch.cat([first_rewards, second_rewards, third_rewards], dim=1)
+    torch.testing.assert_close(step_preds, full_preds)
+    torch.testing.assert_close(step_rewards, full_rewards)
 
 
 def test_q_network_shape() -> None:

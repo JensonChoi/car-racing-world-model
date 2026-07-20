@@ -25,7 +25,7 @@ from car_racing_world_model.datasets import (
 )
 from car_racing_world_model.device import default_device
 from car_racing_world_model.inference import PolicyInference
-from car_racing_world_model.models import ConvVAE, LatentDynamics, LatentQNetwork
+from car_racing_world_model.models import ConvVAE, LatentDynamics, LatentQNetwork, LSTMState
 from car_racing_world_model.preprocess import preprocess_observation
 
 
@@ -221,7 +221,7 @@ def train_world_model(config: DynamicsTrainConfig) -> Path:
             actions = actions.to(device)
             targets = targets.to(device)
             rewards = rewards.to(device)
-            pred_latents, pred_rewards = model(latents, actions)
+            pred_latents, pred_rewards, _ = model(latents, actions)
             loss = criterion(pred_latents, targets) + 0.1 * criterion(pred_rewards, rewards)
             optimizer.zero_grad()
             loss.backward()
@@ -231,7 +231,7 @@ def train_world_model(config: DynamicsTrainConfig) -> Path:
         val_losses: list[float] = []
         with torch.no_grad():
             for latents, actions, targets, rewards in val_loader:
-                pred_latents, pred_rewards = model(latents.to(device), actions.to(device))
+                pred_latents, pred_rewards, _ = model(latents.to(device), actions.to(device))
                 loss = criterion(pred_latents, targets.to(device)) + 0.1 * criterion(
                     pred_rewards, rewards.to(device)
                 )
@@ -270,6 +270,7 @@ def train_controller(config: ControllerTrainConfig) -> Path:
     rng = random.Random(0)
     for episode in tqdm(range(config.episodes), desc="controller"):
         latent = torch.zeros(1, config.latent_dim, device=device)
+        dynamics_state: LSTMState | None = None
         epsilon = max(
             config.epsilon_end,
             config.epsilon_start
@@ -283,7 +284,9 @@ def train_controller(config: ControllerTrainConfig) -> Path:
                     action_index = int(q(latent).argmax(dim=-1).item())
             action = torch.from_numpy(action_from_index(action_index)).to(device).view(1, 1, 3)
             with torch.no_grad():
-                pred_latents, pred_rewards = dynamics(latent.view(1, 1, -1), action)
+                pred_latents, pred_rewards, dynamics_state = dynamics(
+                    latent.view(1, 1, -1), action, dynamics_state
+                )
                 next_latent = pred_latents[:, -1, :]
                 reward = pred_rewards[:, -1]
             target = reward + config.gamma * q(next_latent.detach()).max(dim=-1).values
