@@ -26,20 +26,17 @@ states instead of an all-zero, out-of-distribution vector.
 - Location: `LatentDataset` in `datasets.py` and `train_controller` in
   `train.py`.
 
-## Confirmed Bugs
-
 ### Terminal states are ignored during learning
 
-Collection stores `dones`, but `LatentSequenceDataset` does not return them and
-controller training always bootstraps with the value of the next state.
+Latent sequence windows now retain terminal transitions and mark next-latent
+targets that are unavailable after termination. `LatentDynamics` predicts a
+terminal logit, and controller training stops predicted terminal rollouts while
+masking the next-state bootstrap in its Q-learning target.
 
-- Impact: terminal states are treated as if future rewards remain available,
-  which produces incorrect Q-learning targets and permits imagined rollouts to
-  continue past episode boundaries.
-- Location: `LatentSequenceDataset` in `datasets.py` and `train_controller` in
-  `train.py`.
-- Fix: train a terminal predictor or propagate recorded terminal flags, stop
-  rollouts at terminal states, and mask the bootstrap term in Q targets.
+- Location: `LatentSequenceDataset` in `datasets.py`, `LatentDynamics` in
+  `models.py`, and the world-model and controller loops in `train.py`.
+
+## Confirmed Bugs
 
 ### Validation split leaks overlapping episode sequences
 
@@ -102,9 +99,8 @@ after retraining.
 
 ## Recommended Remaining Fix Order
 
-1. Handle terminal states correctly.
-2. Split world-model training and validation data by episode.
-3. Add stable controller learning with replay and a target network.
-4. Collect coherent recovery trajectories and add temporal policy context.
-5. Expand the action space and recovery-specific reward signals.
-6. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.
+1. Split world-model training and validation data by episode.
+2. Add stable controller learning with replay and a target network.
+3. Collect coherent recovery trajectories and add temporal policy context.
+4. Expand the action space and recovery-specific reward signals.
+5. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.

@@ -107,36 +107,72 @@ class LatentDataset(Dataset[torch.Tensor]):
         return self.latents[index]
 
 
-class LatentSequenceDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]):
+class LatentSequenceDataset(
+    Dataset[
+        tuple[
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+        ]
+    ]
+):
     def __init__(self, root: Path, sequence_length: int = 8) -> None:
-        self.items: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+        self.items: list[
+            tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+        ] = []
+        self.done_count = 0
+        self.transition_count = 0
         paths = latent_episode_paths(root)
         if not paths:
             raise FileNotFoundError(f"no latent episodes found in {root}")
         for path in paths:
             episode = load_latent_episode(path)
-            length = len(episode.latents)
-            for start in range(0, max(0, length - sequence_length)):
+            length = min(
+                len(episode.latents),
+                len(episode.actions),
+                len(episode.rewards),
+                len(episode.dones),
+            )
+            for start in range(0, max(0, length - sequence_length + 1)):
                 end = start + sequence_length
+                latents = episode.latents[start:end]
+                targets = np.zeros_like(latents)
+                target_mask = np.zeros(sequence_length, dtype=bool)
+                valid_targets = min(sequence_length, len(episode.latents) - start - 1)
+                if valid_targets > 0:
+                    targets[:valid_targets] = episode.latents[start + 1 : start + 1 + valid_targets]
+                    target_mask[:valid_targets] = True
+                dones = episode.dones[start:end]
                 self.items.append(
                     (
-                        episode.latents[start:end],
+                        latents,
                         episode.actions[start:end],
-                        episode.latents[start + 1 : end + 1],
+                        targets,
                         episode.rewards[start:end],
+                        dones,
+                        target_mask,
                     )
                 )
+                self.done_count += int(np.count_nonzero(dones))
+                self.transition_count += len(dones)
         if not self.items:
             raise ValueError("latent episodes are too short for requested sequence length")
 
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        latents, actions, targets, rewards = self.items[index]
+    def __getitem__(
+        self, index: int
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        latents, actions, targets, rewards, dones, target_mask = self.items[index]
         return (
             torch.from_numpy(latents.astype(np.float32)),
             torch.from_numpy(actions.astype(np.float32)),
             torch.from_numpy(targets.astype(np.float32)),
             torch.from_numpy(rewards.astype(np.float32)),
+            torch.from_numpy(dones.astype(np.float32)),
+            torch.from_numpy(target_mask),
         )

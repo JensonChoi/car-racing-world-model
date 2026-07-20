@@ -204,6 +204,14 @@ def encode_dataset(config: EncodeConfig) -> list[Path]:
     return written
 
 
+def _masked_latent_loss(
+    predictions: torch.Tensor, targets: torch.Tensor, target_mask: torch.Tensor
+) -> torch.Tensor:
+    if not torch.any(target_mask):
+        return predictions.sum() * 0.0
+    return nn.functional.mse_loss(predictions[target_mask], targets[target_mask])
+
+
 def train_world_model(config: DynamicsTrainConfig) -> Path:
     device = default_device()
     dataset = LatentSequenceDataset(config.data_dir, config.sequence_length)
@@ -215,16 +223,30 @@ def train_world_model(config: DynamicsTrainConfig) -> Path:
     model = LatentDynamics(config.latent_dim, hidden_dim=config.hidden_dim).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.lr)
     criterion = nn.MSELoss()
+    negative_dones = dataset.transition_count - dataset.done_count
+    positive_dones = max(1, dataset.done_count)
+    done_pos_weight = torch.tensor(
+        max(1.0, negative_dones / positive_dones), dtype=torch.float32, device=device
+    )
+    done_criterion = nn.BCEWithLogitsLoss(pos_weight=done_pos_weight)
     for epoch in range(config.epochs):
         model.train()
         train_losses: list[float] = []
-        for latents, actions, targets, rewards in tqdm(train_loader, desc=f"world {epoch + 1}/{config.epochs}"):
+        for latents, actions, targets, rewards, dones, target_mask in tqdm(
+            train_loader, desc=f"world {epoch + 1}/{config.epochs}"
+        ):
             latents = latents.to(device)
             actions = actions.to(device)
             targets = targets.to(device)
             rewards = rewards.to(device)
-            pred_latents, pred_rewards, _ = model(latents, actions)
-            loss = criterion(pred_latents, targets) + 0.1 * criterion(pred_rewards, rewards)
+            dones = dones.to(device)
+            target_mask = target_mask.to(device)
+            pred_latents, pred_rewards, pred_done_logits, _ = model(latents, actions)
+            loss = (
+                _masked_latent_loss(pred_latents, targets, target_mask)
+                + 0.1 * criterion(pred_rewards, rewards)
+                + 0.1 * done_criterion(pred_done_logits, dones)
+            )
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -232,10 +254,14 @@ def train_world_model(config: DynamicsTrainConfig) -> Path:
         model.eval()
         val_losses: list[float] = []
         with torch.no_grad():
-            for latents, actions, targets, rewards in val_loader:
-                pred_latents, pred_rewards, _ = model(latents.to(device), actions.to(device))
-                loss = criterion(pred_latents, targets.to(device)) + 0.1 * criterion(
-                    pred_rewards, rewards.to(device)
+            for latents, actions, targets, rewards, dones, target_mask in val_loader:
+                pred_latents, pred_rewards, pred_done_logits, _ = model(
+                    latents.to(device), actions.to(device)
+                )
+                loss = (
+                    _masked_latent_loss(pred_latents, targets.to(device), target_mask.to(device))
+                    + 0.1 * criterion(pred_rewards, rewards.to(device))
+                    + 0.1 * done_criterion(pred_done_logits, dones.to(device))
                 )
                 val_losses.append(float(loss.detach().cpu()))
         print(
@@ -257,10 +283,24 @@ def train_world_model(config: DynamicsTrainConfig) -> Path:
 
 def _load_dynamics(path: Path, latent_dim: int) -> LatentDynamics:
     checkpoint = torch.load(path, map_location="cpu")
+    if "done_head.weight" not in checkpoint["model"]:
+        raise ValueError(
+            "world model checkpoint does not include terminal prediction; retrain the world model"
+        )
     hidden_dim = int(checkpoint.get("hidden_dim", 128))
     model = LatentDynamics(latent_dim, hidden_dim=hidden_dim)
     model.load_state_dict(checkpoint["model"])
     return model
+
+
+def _controller_target(
+    reward: torch.Tensor,
+    next_q_values: torch.Tensor,
+    done: torch.Tensor,
+    gamma: float,
+) -> torch.Tensor:
+    bootstrap = next_q_values.max(dim=-1).values
+    return reward + gamma * (~done).to(reward.dtype) * bootstrap
 
 
 def train_controller(config: ControllerTrainConfig) -> Path:
@@ -292,18 +332,21 @@ def train_controller(config: ControllerTrainConfig) -> Path:
                     action_index = int(q(latent).argmax(dim=-1).item())
             action = torch.from_numpy(action_from_index(action_index)).to(device).view(1, 1, 3)
             with torch.no_grad():
-                pred_latents, pred_rewards, dynamics_state = dynamics(
+                pred_latents, pred_rewards, pred_done_logits, dynamics_state = dynamics(
                     latent.view(1, 1, -1), action, dynamics_state
                 )
                 next_latent = pred_latents[:, -1, :]
                 reward = pred_rewards[:, -1]
-            target = reward + config.gamma * q(next_latent.detach()).max(dim=-1).values
+                done = pred_done_logits[:, -1] >= 0.0
+                target = _controller_target(reward, q(next_latent), done, config.gamma)
             pred = q(latent).gather(1, torch.tensor([[action_index]], device=device)).squeeze(1)
-            loss = nn.functional.mse_loss(pred, target.detach())
+            loss = nn.functional.mse_loss(pred, target)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
             latent = next_latent.detach()
+            if bool(done.item()):
+                break
     config.checkpoint_dir.mkdir(parents=True, exist_ok=True)
     path = config.checkpoint_dir / "controller.pt"
     torch.save({"model": q.state_dict(), "latent_dim": config.latent_dim}, path)

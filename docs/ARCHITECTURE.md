@@ -91,15 +91,19 @@ three-value action:
     -> LSTM with hidden size 128
     -> next-latent predictions [B, T, 32]
     -> reward predictions [B, T]
+    -> terminal logits [B, T]
 ```
 
 `LatentSequenceDataset` constructs overlapping sequences, eight timesteps long
 by default. Targets are the same latent sequence shifted forward by one frame.
-The training objective is latent mean squared error plus `0.1` times reward mean
-squared error. Ten percent of the sequences are held out for validation, using
-a deterministic split.
+Terminal-ending windows include the recorded done flag and mask the final
+next-latent target because collection does not store a frame after termination.
+The training objective combines masked latent mean squared error, reward mean
+squared error, and class-balanced terminal binary cross-entropy. Ten percent of
+the sequences are held out for validation, using a deterministic split.
 
-The trained dynamics model is stored in `checkpoints/world_model.pt`.
+The trained dynamics model is stored in `checkpoints/world_model.pt`. Dynamics
+checkpoints created before terminal prediction was added must be retrained.
 
 ## Controller
 
@@ -111,8 +115,9 @@ Controller training occurs entirely in the learned world model:
 1. Sample an encoded observation from the latent episode dataset.
 2. Select an action using an epsilon-greedy policy.
 3. Ask `LatentDynamics` for the predicted next latent and reward.
-4. Update the Q-network with a one-step temporal-difference target.
-5. Continue from the predicted latent.
+4. Mask the next-state bootstrap if termination is predicted.
+5. Update the Q-network with the resulting temporal-difference target.
+6. End a predicted terminal rollout or continue from the predicted latent.
 
 This stage does not run the real CarRacing environment or load the VAE. Its
 output is `checkpoints/controller.pt`.
