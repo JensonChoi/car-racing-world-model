@@ -5,22 +5,19 @@ the controller to fail to recover after leaving the track. Increasing the
 number of training epochs will not address the highest-priority items by
 itself.
 
-## Confirmed Bugs
+## Resolved Bugs
 
 ### LSTM state is reset during controller rollouts
 
-The world model is trained on multi-step sequences, but controller training
-invokes it with a sequence length of one for every imagined step. The
-`LatentDynamics` interface does not accept or return an LSTM hidden state, so
-the hidden state is reset to zero on every call.
+Controller training now carries the hidden and cell state returned by
+`LatentDynamics` across each imagined rollout and resets it only when a new
+controller episode begins. This makes single-step controller calls consistent
+with the multi-step sequences used during world-model training.
 
-- Impact: the controller trains against dynamics that differ from those used
-  during world-model training and cannot preserve velocity or motion context.
 - Location: `LatentDynamics.forward` in `models.py` and `train_controller` in
   `train.py`.
-- Fix: accept and return the recurrent hidden state and carry it across a
-  rollout, or replace the recurrent model with a consistently trained
-  single-step model.
+
+## Confirmed Bugs
 
 ### Controller rollouts start from an invalid latent state
 
@@ -108,12 +105,11 @@ collapsed policy rather than a learned recovery strategy. These numbers are
 diagnostic observations for the current generated checkpoints and may change
 after retraining.
 
-## Recommended Fix Order
+## Recommended Remaining Fix Order
 
-1. Preserve LSTM hidden state during imagined rollouts.
-2. Start rollouts from real latent states and handle terminal states correctly.
-3. Split world-model training and validation data by episode.
-4. Add stable controller learning with replay and a target network.
-5. Collect coherent recovery trajectories and add temporal policy context.
-6. Expand the action space and recovery-specific reward signals.
-7. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.
+1. Start rollouts from real latent states and handle terminal states correctly.
+2. Split world-model training and validation data by episode.
+3. Add stable controller learning with replay and a target network.
+4. Collect coherent recovery trajectories and add temporal policy context.
+5. Expand the action space and recovery-specific reward signals.
+6. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.

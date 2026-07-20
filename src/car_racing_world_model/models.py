@@ -3,6 +3,8 @@ from __future__ import annotations
 import torch
 from torch import nn
 
+LSTMState = tuple[torch.Tensor, torch.Tensor]
+
 
 class ConvVAE(nn.Module):
     def __init__(self, latent_dim: int = 32) -> None:
@@ -65,10 +67,15 @@ class LatentDynamics(nn.Module):
         self.latent_head = nn.Linear(hidden_dim, latent_dim)
         self.reward_head = nn.Linear(hidden_dim, 1)
 
-    def forward(self, latents: torch.Tensor, actions: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(
+        self,
+        latents: torch.Tensor,
+        actions: torch.Tensor,
+        state: LSTMState | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, LSTMState]:
         inputs = torch.cat([latents, actions], dim=-1)
-        outputs, _ = self.lstm(inputs)
-        return self.latent_head(outputs), self.reward_head(outputs).squeeze(-1)
+        outputs, next_state = self.lstm(inputs, state)
+        return self.latent_head(outputs), self.reward_head(outputs).squeeze(-1), next_state
 
 
 class LatentQNetwork(nn.Module):
