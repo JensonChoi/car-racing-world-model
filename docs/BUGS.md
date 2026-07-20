@@ -36,19 +36,18 @@ masking the next-state bootstrap in its Q-learning target.
 - Location: `LatentSequenceDataset` in `datasets.py`, `LatentDynamics` in
   `models.py`, and the world-model and controller loops in `train.py`.
 
-## Confirmed Bugs
-
 ### Validation split leaks overlapping episode sequences
 
-The sequence dataset creates heavily overlapping windows and then applies a
-random item-level train/validation split. Adjacent windows from the same
-episode can therefore appear in both sets.
+World-model training now assigns complete latent episode files to deterministic
+training and validation partitions before constructing overlapping sequence
+windows. No episode can contribute windows to both partitions.
 
-- Impact: validation loss can underestimate generalization error and hide poor
-  predictions on unseen tracks and episodes.
-- Location: `LatentSequenceDataset` in `datasets.py` and `train_world_model` in
-  `train.py`.
-- Fix: split by complete episode before constructing sequence windows.
+- Location: `split_latent_episode_paths` and `LatentSequenceDataset` in
+  `datasets.py`, and `train_world_model` in `train.py`.
+
+## Confirmed Bugs
+
+No confirmed implementation bugs are currently listed.
 
 ## Modeling Limitations
 
@@ -99,8 +98,7 @@ after retraining.
 
 ## Recommended Remaining Fix Order
 
-1. Split world-model training and validation data by episode.
-2. Add stable controller learning with replay and a target network.
-3. Collect coherent recovery trajectories and add temporal policy context.
-4. Expand the action space and recovery-specific reward signals.
-5. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.
+1. Add stable controller learning with replay and a target network.
+2. Collect coherent recovery trajectories and add temporal policy context.
+3. Expand the action space and recovery-specific reward signals.
+4. Retrain and compare checkpoints on fixed seeds with explicit recovery tests.

@@ -9,7 +9,7 @@ import imageio.v2 as imageio
 import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, random_split
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from car_racing_world_model.actions import DISCRETE_ACTIONS, action_from_index, sample_action
@@ -23,6 +23,7 @@ from car_racing_world_model.datasets import (
     load_frame_episode,
     save_frame_episode,
     save_latent_episode,
+    split_latent_episode_paths,
 )
 from car_racing_world_model.device import default_device
 from car_racing_world_model.inference import PolicyInference
@@ -214,17 +215,16 @@ def _masked_latent_loss(
 
 def train_world_model(config: DynamicsTrainConfig) -> Path:
     device = default_device()
-    dataset = LatentSequenceDataset(config.data_dir, config.sequence_length)
-    val_size = max(1, int(0.1 * len(dataset)))
-    train_size = len(dataset) - val_size
-    train_ds, val_ds = random_split(dataset, [train_size, val_size], generator=torch.Generator().manual_seed(0))
-    train_loader = DataLoader(train_ds, batch_size=config.batch_size, shuffle=True)
-    val_loader = DataLoader(val_ds, batch_size=config.batch_size)
+    train_paths, val_paths = split_latent_episode_paths(config.data_dir)
+    train_dataset = LatentSequenceDataset(train_paths, config.sequence_length)
+    val_dataset = LatentSequenceDataset(val_paths, config.sequence_length)
+    train_loader = DataLoader(train_dataset, batch_size=config.batch_size, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=config.batch_size)
     model = LatentDynamics(config.latent_dim, hidden_dim=config.hidden_dim).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.lr)
     criterion = nn.MSELoss()
-    negative_dones = dataset.transition_count - dataset.done_count
-    positive_dones = max(1, dataset.done_count)
+    negative_dones = train_dataset.transition_count - train_dataset.done_count
+    positive_dones = max(1, train_dataset.done_count)
     done_pos_weight = torch.tensor(
         max(1.0, negative_dones / positive_dones), dtype=torch.float32, device=device
     )
